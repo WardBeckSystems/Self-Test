@@ -65,7 +65,7 @@ import wave
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
+ROOT = HERE.parent  # WBSps.ca: the Tap and the XTM beside this repo
 PORT = 18467
 BASE = f"http://127.0.0.1:{PORT}"
 RATE = 48000
