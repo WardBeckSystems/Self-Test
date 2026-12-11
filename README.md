@@ -47,4 +47,14 @@ report that does not check out is a FAIL. A stage that cannot run (the CBC stack
 Each insert module (EQ, compressor, filter) gets a test routine and a result that checks its report: a known signal
 through the module at known settings, its measured response against what the settings say.
 
+## No connection or affiliation
+
+This is an independent project. It has **no connection to, affiliation with, sponsorship by or endorsement from** any
+company, broadcaster, standards body or project named in it, including CBC/Radio-Canada (whose MXL test set it reads when that is running), the Linux Foundation and the EBU (MXL), the AES (AES67) and Google (Chrome, used headless).
+
+Those names, and any trademarks they carry, belong to their owners. They are used here only to say what this software
+works with, reads or follows (a format, a protocol, a standard, a test set), which is a description, not a claim of any
+relationship. Nothing here is a product of those organisations, and they do not support it: questions go to this
+repository's issues, never to them.
+
 Licensed under the Apache License 2.0 (LICENSE, NOTICE).
