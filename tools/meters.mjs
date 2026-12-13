@@ -5,7 +5,7 @@
  * Chrome (random debug port, fresh profile) with INPUT 1 assigned to the flow (`dev:__XMXL_0_<flow>__`, set before
  * the page loads), and every request to the Tap (localhost / 127.0.0.1 :8467) sent to the Self-Test's own Tap on
  * --port instead (CDP Fetch: the page never reaches the live Tap). After the meters settle, reads the meter's own
- * levels (window.xtmAudio.getLevels(): dBFS peaks, VU, RMS) for 4 s and prints one line:
+ * levels (window.xtmAudio.getLevels(): dBFS peaks, VU, RMS) for 4 s, then 3 s on the JS path, and prints one line:
  *
  *   meters: {"peak_db": [L, R], "vu_db": [L, R], "rms_db": [L, R], "input": "...", "note": "..."}
  *
@@ -137,13 +137,14 @@ const read = `(async () => {
   const r = (v) => Math.round(v * 100) / 100;
   // the same feed through the JS level path too (the WASM one is the default): the two must agree
   const js = { vu_db: [], rms_db: [], peak_db: [] };
+  // (wasmDsp.ready is a getter: isLoaded turns the WASM path off; setting ready did nothing, XTM#77)
   if (a.wasmDsp && a.wasmDsp.ready) {
-    a.wasmDsp.ready = false;
+    a.wasmDsp.isLoaded = false;
     const jp = [-200, -200];
     for (let t = 0; t < 30; t++) { const l = a.getLevels(); for (const c of [0, 1]) jp[c] = Math.max(jp[c], l.dbfs[c]); await sleep(100); }
     const l = a.getLevels();
     js.vu_db = l.vuDb.map(r); js.rms_db = l.rmsDb.map(r); js.peak_db = jp.map(r);
-    a.wasmDsp.ready = true;
+    a.wasmDsp.isLoaded = true;
   }
   return { peak_db: n ? pk.map(r) : [], vu_db: n ? vu.map(r) : [], rms_db: n ? rms.map(r) : [], blocks: n,
     source: String(a.sourceType || ''), flow: a.mxlFeed?.flowId || '', pod33: !!a.pod33Node, bitbuddy: !!a.bitBuddyNode, probe, js };

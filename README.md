@@ -27,7 +27,7 @@ the XTM headless, and Node answers every request the page makes to :8467 from th
 | CBC test set · Test-Audio-1 | its MXL flow (domain_1, read-only) | the level it says it sends |
 | CBC · WBS reader = MXL SDK reader | `/api/mxlsdk/compare` | every sample equal |
 | CBC · ROUTER OUT 2 | `/api/router` | its level |
-| XTM meters · ROUTER OUT 1 / OUT 2 | `xtmAudio.getLevels().dbfs` in the page | the same peaks ± 0.5 |
+| XTM meters · ROUTER OUT 1 / OUT 2 | `xtmAudio.getLevels()` in the page: `dbfs`, `vuDb`, `rmsDb`, WASM and JS paths | the same peaks, VU = peak + 18, RMS = peak − 3.01, each ± 0.5 |
 
 The report goes to `report/self-test.json` and `report/self-test.md`. `validate_report` then checks it: every stage
 is there once and in order, each verdict matches its numbers, and the overall verdict follows from the stages. A
@@ -39,8 +39,9 @@ report that does not check out is a FAIL. A stage that cannot run (the CBC stack
   not found`). Fixed in Ward-Beck-Audio-Tap: receivers publish `wbs-rxN` / `wbs-rxN-ams81`.
 - 2026-12-11: the XTM's Tap link answered the meter feed's `/pcm` reads from its shared stream, which drops the
   feed's headers and its binary body, so a meter on an MXL flow read noise. Fixed in XTM.WBSps.ca (`local-network.ts`).
-- Open: on an MXL feed the XTM's `vuDb` stays at 4.21 on both channels and `rmsDb` at −60, while the dBFS peaks are
-  right. They are recorded in the report but not judged yet.
+- 2026-12-11: on an MXL feed the XTM's `vuDb` stayed at 4.21 on both channels and `rmsDb` at −60, while the dBFS
+  peaks were right. Fixed in XTM.WBSps.ca#77: the page load set the McCurdy attenuator (−20 dB, so +24 dB too hot:
+  the VU pin stop), and the WASM path gave no RMS. Now judged: VU and RMS on the WASM and the JS path.
 
 ## Next
 

@@ -249,10 +249,17 @@ def run_meters(run: Run, scratch: Path, key="meters", name="XTM meters · ROUTER
         got = {}
     pk = got.get("peak_db") or []
     note = got.get("note") or (p.stderr.strip().splitlines() or [""])[-1][:160]
-    # the VU / RMS readings are recorded, not judged yet: on an MXL feed they stay put (XTM issue, see README)
+    # VU and RMS are judged too (XTM#77): 0 VU = -18 dBFS, so a sine reads its peak + 18 VU and its peak - 3.01 dB RMS,
+    # on the WASM path and on the JS path
+    want_vu, want_rms = [w + 18 for w in want], [w - 3.01 for w in want]
+    js = got.get("js") or {}
+    ok_vu = peaks_ok(got.get("vu_db"), want_vu, tol=METER_TOL_DB) and (not js.get("vu_db") or peaks_ok(js["vu_db"], want_vu, tol=METER_TOL_DB))
+    ok_rms = peaks_ok(got.get("rms_db"), want_rms, tol=METER_TOL_DB) and (not js.get("rms_db") or peaks_ok(js["rms_db"], want_rms, tol=METER_TOL_DB))
     if got.get("vu_db"):
-        note = (note + " · " if note else "") + f"VU {fmt(got.get('vu_db'))}, RMS {fmt(got.get('rms_db'))} (recorded)"
-    run.stage(key, name, peaks_ok(pk, want, tol=METER_TOL_DB), fmt(pk), f"{fmt(want)} ± {METER_TOL_DB}", note)
+        note = (note + " · " if note else "") + (f"VU {fmt(got.get('vu_db'))} (want {fmt(want_vu)}), "
+                                                 f"RMS {fmt(got.get('rms_db'))} (want {fmt(want_rms)})"
+                                                 + (f", JS path VU {fmt(js.get('vu_db'))} RMS {fmt(js.get('rms_db'))}" if js.get("vu_db") else ""))
+    run.stage(key, name, peaks_ok(pk, want, tol=METER_TOL_DB) and ok_vu and ok_rms, fmt(pk), f"{fmt(want)} ± {METER_TOL_DB}", note)
 
 
 def validate_report(report: dict) -> list:
