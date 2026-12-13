@@ -28,7 +28,7 @@ Function
     prints a table, writes the report (JSON + Markdown), validates the report against the stages, stops its Tap.
 
 Reads
-    ../Ward-Beck-Audio-Tap/target/release/ward-beck-audio-tab (or --tap), ../XTM.WBSps.ca (for the meters stage)
+    ../Ward-Beck-Audio-Tap/target/release/ward-beck-audio-tap (or --tap), ../XTM.WBSps.ca (for the meters stage)
 Writes
     report/self-test.json, report/self-test.md (or --out); a scratch folder under $TMPDIR, removed at the end
 Status
@@ -285,7 +285,7 @@ def validate_report(report: dict) -> list:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--tap", type=Path, default=ROOT / "Ward-Beck-Audio-Tap" / "target" / "release" / "ward-beck-audio-tab")
+    ap.add_argument("--tap", type=Path, default=ROOT / "Ward-Beck-Audio-Tap" / "target" / "release" / "ward-beck-audio-tap")
     ap.add_argument("--out", type=Path, default=HERE / "report")
     ap.add_argument("--no-meters", action="store_true")
     ap.add_argument("--keep", action="store_true")
