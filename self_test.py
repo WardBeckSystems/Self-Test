@@ -23,12 +23,14 @@ Purpose
     shows). Every point must read those peaks within 0.1 dB, and the meters within 0.5 dB.
 
 Function
-    Starts its own Audio Tap (WBS_PORT 18467, its own shared memory, log and carts folders, WBS_DRY_RUN=1 with
-    WBS_AES67_TTL=0: nothing leaves this computer, the live Tap on :8467 is not touched), runs the stages in order,
+    Starts its own Audio Tap (WBS_PORT 18467, every control port free (the Tap's host/tests/test_tap_ports.py), its
+    own shared memory, log, carts, settings and state folders, WBS_DRY_RUN=1 with WBS_AES67_TTL=0: nothing leaves this
+    computer, the live Tap on :8467 and its ports are not touched), runs the stages in order,
     prints a table, writes the report (JSON + Markdown), validates the report against the stages, stops its Tap.
 
 Reads
-    ../Ward-Beck-Audio-Tap/target/release/ward-beck-audio-tap (or --tap), ../XTM.WBSps.ca (for the meters stage)
+    ../Ward-Beck-Audio-Tap/target/release/ward-beck-audio-tap (or --tap) and its host/tests/test_tap_ports.py,
+    ../XTM.WBSps.ca (for the meters stage)
 Writes
     report/self-test.json, report/self-test.md (or --out); a scratch folder under $TMPDIR, removed at the end
 Status
@@ -50,6 +52,7 @@ Related
 """
 
 import argparse
+import importlib.util
 import json
 import math
 import os
@@ -141,13 +144,32 @@ def flow_peaks(flow):
     return d.get("peak_db") or []
 
 
+def tap_port_env(binary: Path) -> dict:
+    """Every control port of the Tap on a free port of its own: the Tap repo's host/tests/test_tap_ports.py.
+
+    Why: on the default ports (Ember+ :9000, NMOS :9012-:9014, ST 2138 :9015, RPC :9016, OSC :9017, SNMP UDP 1161)
+    the Self-Test's Tap took them first, and the live Tap's control protocols stayed off (Tap #69, 2026-12-18)."""
+    for repo in (binary.resolve().parents[2], ROOT / "Ward-Beck-Audio-Tap"):
+        helper = repo / "host" / "tests" / "test_tap_ports.py"
+        if helper.exists():
+            spec = importlib.util.spec_from_file_location("test_tap_ports", helper)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod.tap_port_env()
+    sys.exit(f"no host/tests/test_tap_ports.py in the Tap repo of {binary}: the test Tap would take the live Tap's ports")
+
+
 def start_tap(binary: Path, scratch: Path) -> subprocess.Popen:
     env = dict(os.environ)
-    for k in ("shm", "log", "carts"):
+    for k in ("shm", "log", "carts", "config", "data", "state"):
         (scratch / k).mkdir(parents=True, exist_ok=True)
+    env.update(tap_port_env(binary))
     env.update({
         "WBS_PORT": str(PORT), "WBS_SHM_BASE": str(scratch / "shm"), "WBS_LOG_FILE": str(scratch / "log" / "tap.log"),
-        "WBS_CARTS_DIR": str(scratch / "carts"), "WBS_DRY_RUN": "1", "WBS_AES67_TTL": "0",
+        "WBS_CARTS_DIR": str(scratch / "carts"), "WBS_DRY_RUN": "1", "WBS_AES67_TTL": "0", "WBS_PANEL_PORTS": "0",
+        # its own settings and state: the live Tap's tap.json and state folder are neither read nor written
+        "WBS_CONFIG": str(scratch / "config" / "tap.json"), "XDG_CONFIG_HOME": str(scratch / "config"),
+        "XDG_DATA_HOME": str(scratch / "data"), "XDG_STATE_HOME": str(scratch / "state"),
     })
     out = open(scratch / "tap.out", "w")
     return subprocess.Popen([str(binary)], env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
