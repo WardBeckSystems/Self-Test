@@ -24,8 +24,9 @@ Purpose
 
 Function
     Starts its own Audio Tap (WBS_PORT 18467, every control port free (the Tap's host/tests/test_tap_ports.py), its
-    own shared memory, log, carts, settings and state folders, WBS_DRY_RUN=1 with WBS_AES67_TTL=0: nothing leaves this
-    computer, the live Tap on :8467 and its ports are not touched), runs the stages in order,
+    own shared memory, log, carts, settings and state folders, its own copy of the binary (a rebuild of the Tap during
+    the test does not roll it), WBS_DRY_RUN=1 with WBS_AES67_TTL=0: nothing leaves this computer, the live Tap on :8467
+    and its ports are not touched), runs the stages in order,
     prints a table, writes the report (JSON + Markdown), validates the report against the stages, stops its Tap.
 
 Reads
@@ -171,8 +172,15 @@ def start_tap(binary: Path, scratch: Path) -> subprocess.Popen:
         "WBS_CONFIG": str(scratch / "config" / "tap.json"), "XDG_CONFIG_HOME": str(scratch / "config"),
         "XDG_DATA_HOME": str(scratch / "data"), "XDG_STATE_HOME": str(scratch / "state"),
     })
+    # Its own copy of the binary, in the scratch folder. Why: the split Tap watches its binary and rolls every process
+    # onto a new file (the rolling upgrade), and makes its processes' named links beside it. Run from target/release,
+    # any cargo build of the Tap during the test (the release gate builds the plugins beside it) rolled the test Tap
+    # mid-stage: its carts bucket was replaced and wbs-carts-pl400-1 never came back (Ward-Beck-Audio-Tap#65).
+    (scratch / "bin").mkdir(parents=True, exist_ok=True)
+    own = scratch / "bin" / binary.name
+    shutil.copy2(binary, own)
     out = open(scratch / "tap.out", "w")
-    return subprocess.Popen([str(binary)], env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    return subprocess.Popen([str(own)], env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
 
 
 def run_chain(run: Run, scratch: Path, wav: Path) -> None:
