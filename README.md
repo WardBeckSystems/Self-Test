@@ -11,7 +11,7 @@ python3 self_test.py --keep       # leave its Tap running on :18467 to look at
 ```
 
 It starts its own Audio Tap on :18467 with its own shared memory, log and carts folders. AES67 is host-only
-(`WBS_DRY_RUN=1`, `WBS_AES67_TTL=0`). The live Tap on :8467 and the network are not touched. The meters stage opens
+(`WBS_PROFILE=full` so that it may transmit, `WBS_DRY_RUN=1`, `WBS_AES67_TTL=0`). The live Tap on :8467 and the network are not touched. The meters stage opens
 the XTM headless, and Node answers every request the page makes to :8467 from the Self-Test's Tap instead.
 
 ## The chain
@@ -29,7 +29,8 @@ the XTM headless, and Node answers every request the page makes to :8467 from th
 | CBC · ROUTER OUT 2 | `/api/router` | its level |
 | XTM meters · ROUTER OUT 1 / OUT 2 | `xtmAudio.getLevels()` in the page: `dbfs`, `vuDb`, `rmsDb`, WASM and JS paths | the same peaks, VU = peak + 18, RMS = peak − 3.01, each ± 0.5 |
 
-The report goes to `report/self-test.json` and `report/self-test.md`. `validate_report` then checks it: every stage
+The report goes to `report/self-test.json` and `report/self-test.md`. It names the commit of the Tap checkout and of
+the XTM checkout (`-dirty`: a tracked file differs), so build the Tap from the checkout before the run. `validate_report` then checks it: every stage
 is there once and in order, each verdict matches its numbers, and the overall verdict follows from the stages. A
 report that does not check out is a FAIL. A stage that cannot run (the CBC stack down) is a SKIP, and the report says so.
 

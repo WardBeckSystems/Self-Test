@@ -27,9 +27,9 @@ Purpose
 Function
     Starts its own Audio Tap (WBS_PORT 18467, every control port free (the Tap's host/tests/test_tap_ports.py), its
     own shared memory, log, carts, settings and state folders, its own copy of the binary (a rebuild of the Tap during
-    the test does not roll it), WBS_DRY_RUN=1 with WBS_AES67_TTL=0: nothing leaves this computer, the live Tap on :8467
+    the test does not roll it), the install profile "full" (it transmits), WBS_DRY_RUN=1 with WBS_AES67_TTL=0: nothing leaves this computer, the live Tap on :8467
     and its ports are not touched), runs the stages in order,
-    prints a table, writes the report (JSON (JavaScript Object Notation) + Markdown), validates the report against the stages, stops its Tap.
+    prints a table, writes the report (JSON (JavaScript Object Notation) + Markdown, with the commits of the Tap and the XTM checkouts), validates the report against the stages, stops its Tap.
 
 Reads
     ../Ward-Beck-Audio-Tap/target/release/ward-beck-audio-tap (or --tap) and its host/tests/test_tap_ports.py,
@@ -71,7 +71,7 @@ import wave
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent  # WBSps.ca: the Tap and the XTM beside this repo
+ROOT = HERE.parent  # WBSps.ca: the Tap and the XTM beside this repository
 PORT = 18467
 BASE = f"http://127.0.0.1:{PORT}"
 RATE = 48000
@@ -153,14 +153,34 @@ def tap_port_environment(binary: Path) -> dict:
     RPC (Remote Procedure Call) :9016, OSC (Open Sound Control) :9017, SNMP (Simple Network Management Protocol)
     UDP (User Datagram Protocol) 1161) the Self-Test's Tap took them first, and the live Tap's control protocols
     stayed off (Tap #69, 2026-12-18)."""
-    for repository in (binary.resolve().parents[2], ROOT / "Ward-Beck-Audio-Tap"):
-        helper = repository / "host" / "tests" / "test_tap_ports.py"
-        if helper.exists():
-            module_specification = importlib.util.spec_from_file_location("test_tap_ports", helper)
-            ports_module = importlib.util.module_from_spec(module_specification)
-            module_specification.loader.exec_module(ports_module)
-            return ports_module.tap_port_env()
+    helper = tap_repository(binary) / "host" / "tests" / "test_tap_ports.py"
+    if helper.exists():
+        module_specification = importlib.util.spec_from_file_location("test_tap_ports", helper)
+        ports_module = importlib.util.module_from_spec(module_specification)
+        module_specification.loader.exec_module(ports_module)
+        return ports_module.tap_port_env()
     sys.exit(f"no host/tests/test_tap_ports.py in the Tap repo of {binary}: the test Tap would take the live Tap's ports")
+
+
+def source_commit(folder: Path) -> str:
+    """The commit of the git checkout in `folder` ("-dirty": a tracked file differs from it), or "unknown"."""
+    try:
+        def git(*command):
+            return subprocess.run(["git", "-C", str(folder), *command], capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+        # an empty folder of a submodule that is not there would answer with the parent repository's commit
+        if Path(git("rev-parse", "--show-toplevel")).resolve() != folder.resolve():
+            return "unknown"
+        return git("rev-parse", "HEAD") + ("-dirty" if git("status", "--porcelain", "--untracked-files=no") else "")
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def tap_repository(binary: Path) -> Path:
+    """The Tap checkout of the binary: the one it was built in (target/release), else the one beside this repository."""
+    for repository in (binary.resolve().parents[2], ROOT / "Ward-Beck-Audio-Tap"):
+        if (repository / "host" / "tests" / "test_tap_ports.py").exists():
+            return repository.resolve()
+    return binary.resolve().parents[2]
 
 
 def start_tap(binary: Path, scratch: Path) -> subprocess.Popen:
@@ -169,6 +189,10 @@ def start_tap(binary: Path, scratch: Path) -> subprocess.Popen:
         (scratch / folder_name).mkdir(parents=True, exist_ok=True)
     environment.update(tap_port_environment(binary))
     environment.update({
+        # The install profile that transmits, asked for by name: the Tap's default is "listen", which refuses the AES67
+        # transmitter with 409 (Tap security M1). With WBS_DRY_RUN=1 it still announces no mDNS (multicast Domain Name
+        # System) name, and its control ports stay on 127.0.0.1.
+        "WBS_PROFILE": "full",
         "WBS_PORT": str(PORT), "WBS_SHM_BASE": str(scratch / "shm"), "WBS_LOG_FILE": str(scratch / "log" / "tap.log"),
         "WBS_CARTS_DIR": str(scratch / "carts"), "WBS_DRY_RUN": "1", "WBS_AES67_TTL": "0", "WBS_PANEL_PORTS": "0",
         # its own settings and state: the live Tap's tap.json and state folder are neither read nor written
@@ -258,7 +282,15 @@ def run_cbc(run: Run, scratch: Path) -> dict:
     want = [level, level]
     peaks = wait_for(lambda: (lambda flow_levels: flow_levels if peaks_ok(flow_levels, want) else None)(flow_peaks(flow)), 15) or flow_peaks(flow)
     run.stage("cbc", "CBC test set · Test-Audio-1", peaks_ok(peaks, want), format_peaks(peaks), format_peaks(want), f"{status.get('audio_pattern')} · {flow}")
-    comparison = api(f"/api/mxlsdk/compare?flow={flow}&count=4800")
+    # Asked until both readers open the flow. Why: the domain was linked in just now, and a process of the Tap that has not
+    # looked for this flow yet keeps its list of domains for 1 second. A sample that differs is not asked again.
+    def compare():
+        return api(f"/api/mxlsdk/compare?flow={flow}&count=4800")
+
+    def opened():
+        answer = compare()
+        return None if answer.get("error") else answer
+    comparison = wait_for(opened, 10) or compare()
     run.stage("cbc_sdk", "CBC · WBS reader = MXL SDK reader", bool(comparison.get("match")) and comparison.get("samples", 0) > 0,
               f"{comparison.get('equal', 0)}/{comparison.get('samples', 0)} equal, max diff {comparison.get('max_diff')}", "every sample equal",
               comparison.get("error", "") or f"in play {comparison.get('in_play')}")
@@ -344,6 +376,9 @@ def main() -> int:
     make_wav(wav)
     tap = start_tap(arguments.tap, scratch)
     run = Run()
+    # read before the stages run: what is checked out now is what the Tap was built from, and what the meters build
+    commits = {"tap": source_commit(tap_repository(arguments.tap)),
+               "xtm": None if arguments.no_meters else source_commit(ROOT / "XTM.WBSps.ca")}
     started = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     print(f"Self-Test: {wav.name} ({SECONDS} s, 1 kHz, L {SIGNAL[0][0]} R {SIGNAL[1][0]} dBFS) through the chain, Tap :{PORT}")
     try:
@@ -364,7 +399,7 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 os.killpg(tap.pid, signal.SIGKILL)
     report = {
-        "test": "Self-Test", "started": started, "tap": str(arguments.tap), "signal": [{"peak_dbfs": peak_decibels, "hz": frequency_hertz} for peak_decibels, frequency_hertz in SIGNAL],
+        "test": "Self-Test", "started": started, "tap": str(arguments.tap), "commits": commits, "signal": [{"peak_dbfs": peak_decibels, "hz": frequency_hertz} for peak_decibels, frequency_hertz in SIGNAL],
         "tolerance_db": TOLERANCE_DECIBELS, "meters": not arguments.no_meters, "stages": run.stages,
         "verdict": "PASS" if run.stages and all(stage["pass"] is not False for stage in run.stages) else "FAIL",
     }
@@ -375,7 +410,8 @@ def main() -> int:
         report["verdict"] = "FAIL"
     arguments.out.mkdir(parents=True, exist_ok=True)
     (arguments.out / "self-test.json").write_text(json.dumps(report, indent=2) + "\n")
-    markdown = [f"# Self-Test {report['verdict']}", "", f"{started} · signal 1 kHz L {SIGNAL[0][0]} / R {SIGNAL[1][0]} dBFS", "",
+    tested = f"Tap commit {commits['tap']}" + (f" · XTM commit {commits['xtm']}" if commits["xtm"] else "")
+    markdown = [f"# Self-Test {report['verdict']}", "", f"{started} · signal 1 kHz L {SIGNAL[0][0]} / R {SIGNAL[1][0]} dBFS", "", tested, "",
           "| Stage | Result | Measured | Wanted | Note |", "|---|---|---|---|---|"]
     markdown += [f"| {stage['name']} | {'SKIP' if stage['pass'] is None else 'PASS' if stage['pass'] else 'FAIL'} | {stage['measured']} | {stage['wanted']} | {stage['note']} |" for stage in run.stages]
     markdown += ["", f"Report valid: {'yes' if not problems else 'no: ' + '; '.join(problems)}", ""]
